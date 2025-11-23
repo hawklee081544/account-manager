@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ระบบจัดการบัญชีร้าน — คุณจิรันธนิน</title>
+<style>
+  :root{
+    --bg:#0b0b0b; --panel:#0f0f10; --muted:#bdbdbd; --gold:#d4af37;
+    --success:#2ecc71; --danger:#e74c3c;
+    font-family: "Inter", "Noto Sans Thai", system-ui, sans-serif;
+  }
+  html,body{height:100%; margin:0; background:linear-gradient(180deg,#060606,#0b0b0b); color:#fff;}
+  .app{display:flex; gap:18px; padding:18px; max-width:1100px; margin:18px auto;}
+  .sidebar{width:280px; background:linear-gradient(180deg,var(--panel),#111); border-radius:12px; padding:16px; box-shadow:0 6px 18px rgba(0,0,0,.6);}
+  .main{flex:1; background:linear-gradient(180deg,#0f0f10,#131313); border-radius:12px; padding:18px; box-shadow:0 6px 18px rgba(0,0,0,.6);}
+  h2{margin:6px 0 12px 0; color:var(--gold);}
+  .account-list{display:flex; flex-direction:column; gap:8px; max-height:52vh; overflow:auto; padding-right:6px;}
+  .acc{padding:10px; border-radius:8px; background:transparent; cursor:pointer; display:flex; justify-content:space-between; align-items:center; border:1px solid rgba(255,255,255,0.04);}
+  .acc.active{background:linear-gradient(90deg, rgba(212,175,55,0.12), rgba(212,175,55,0.04)); border-color:rgba(212,175,55,0.18);}
+  .small{font-size:12px; color:var(--muted);}
+  .controls{display:flex; gap:8px; margin-top:12px;}
+  input,select,button,textarea{font-size:14px; color:#fff; background:transparent; border:1px solid rgba(255,255,255,0.06); padding:8px; border-radius:8px;}
+  button{cursor:pointer; background:linear-gradient(180deg,#222,#1a1a1a); border:1px solid rgba(255,255,255,0.04);}
+  .balance{font-size:22px; font-weight:700; color:var(--gold);}
+  .flexrow{display:flex; gap:12px; align-items:center;}
+  .card{padding:12px; border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent); border:1px solid rgba(255,255,255,0.03);}
+  table{width:100%; border-collapse:collapse; margin-top:12px;}
+  th,td{padding:8px; text-align:left; border-bottom:1px solid rgba(255,255,255,0.03); font-size:13px;}
+  .amt.plus{color:var(--success);} .amt.minus{color:var(--danger);}
+  .actions{display:flex; gap:6px;}
+  .muted{color:var(--muted)}
+  .topbar{display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;}
+  .search{min-width:180px;}
+  .footer-note{font-size:12px; color:var(--muted); margin-top:8px;}
+  @media(max-width:900px){ .app{flex-direction:column;} .sidebar{width:100%} }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar card">
+    <div class="topbar">
+      <h2>บัญชีร้าน</h2>
+      <div class="small muted">เก็บบนเครื่อง</div>
+    </div>
+
+    <div>
+      <label class="small">ชื่อบัญชี</label>
+      <div class="controls" style="margin-top:6px;">
+        <input id="newAccountName" placeholder="เช่น: เงินสด, ธนาคาร A" />
+        <button id="createAccountBtn">สร้าง</button>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <div class="small">รายการบัญชี</div>
+      <div class="account-list" id="accountList"></div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <button id="exportAll">Export ทุกบัญชี (CSV)</button>
+      <button id="clearAll" style="background:#330000">ล้างข้อมูลทั้งหมด</button>
+      <div class="footer-note">สำรองข้อมูลก่อนล้าง</div>
+    </div>
+  </aside>
+
+  <main class="main card">
+    <div class="topbar">
+      <div>
+        <div class="small">บัญชีที่เลือก</div>
+        <div id="selectedAccountName" style="font-weight:700">-- ยังไม่ได้เลือก --</div>
+      </div>
+      <div style="text-align:right">
+        <div class="small">ยอดคงเหลือ</div>
+        <div class="balance" id="selectedBalance">0.00 ฿</div>
+      </div>
+    </div>
+
+    <section style="margin-top:12px;">
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <div style="flex:1; min-width:220px;">
+          <label class="small">เพิ่มรายการการเงิน</label>
+          <div style="display:flex; gap:8px; margin-top:6px;">
+            <select id="txnType">
+              <option value="in">รับเข้า (+)</option>
+              <option value="out">จ่าย (-)</option>
+            </select>
+            <input id="txnAmount" placeholder="จำนวน เช่น 100.00" inputmode="decimal" />
+            <input id="txnNote" placeholder="หมายเหตุ (สั้นๆ)" />
+            <button id="addTxnBtn">บันทึก</button>
+          </div>
+        </div>
+
+        <div style="min-width:220px;">
+          <label class="small">จัดการรายการ</label>
+          <div class="controls" style="margin-top:6px;">
+            <button id="undoLast">ยกเลิกรายการล่าสุด</button>
+            <button id="exportCsv">Export CSV (บัญชีนี้)</button>
+          </div>
+        </div>
+
+        <div style="flex-basis:100%; margin-top:8px;">
+          <label class="small">ค้นหา / กรอง</label>
+          <div style="display:flex; gap:8px; margin-top:6px;">
+            <input id="searchText" class="search" placeholder="ค้นหา หมายเหตุ หรือจำนวน..." />
+            <input type="date" id="fromDate" />
+            <input type="date" id="toDate" />
+            <button id="applyFilter">ใช้</button>
+            <button id="clearFilter">ล้าง</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="historySection" style="margin-top:16px;">
+      <div class="small muted">ประวัติการเงิน</div>
+      <table id="historyTable">
+        <thead>
+          <tr><th>วันที่</th><th>ประเภท</th><th>จำนวน</th><th>ยอดหลัง</th><th>หมายเหตุ</th><th>คำสั่ง</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <div id="noHistory" class="muted" style="margin-top:12px">ยังไม่มีรายการ</div>
+    </section>
+  </main>
+</div>
+
+<script>
+/* Simple accounts manager using localStorage
+ storage keys: "accounts_data_v1"
+ Structure:
+ accounts = [
+   { id, name, balance, txns: [ {id, dateISO, type:'in'|'out', amount, note, balanceAfter} ] }
+ ]
+*/
+
+const LS_KEY = 'accounts_data_v1';
+
+function uid(prefix='id'){ return prefix + '_' + Math.random().toString(36).slice(2,9); }
+function loadAccounts(){ try{ return JSON.parse(localStorage.getItem(LS_KEY)) || []; }catch(e){ return []; } }
+function saveAccounts(a){ localStorage.setItem(LS_KEY, JSON.stringify(a)); }
+
+let accounts = loadAccounts();
+let selectedId = null;
+const accountListEl = document.getElementById('accountList');
+const selectedNameEl = document.getElementById('selectedAccountName');
+const selectedBalanceEl = document.getElementById('selectedBalance');
+const historyBody = document.querySelector('#historyTable tbody');
+const noHistoryEl = document.getElementById('noHistory');
+
+function formatMoney(n){ const nf = Number(n) || 0; return nf.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2}) + ' ฿'; }
+function renderAccounts(){
+  accountListEl.innerHTML='';
+  accounts.forEach(acc=>{
+    const el = document.createElement('div');
+    el.className = 'acc' + (acc.id===selectedId? ' active':'');
+    el.innerHTML = `<div><div style="font-weight:700">${escapeHtml(acc.name)}</div><div class="small muted">รายการ: ${acc.txns.length} • ยอด ${formatMoney(acc.balance)}</div></div>
+                    <div class="actions">
+                      <button data-id="${acc.id}" class="selectBtn">เลือก</button>
+                      <button data-id="${acc.id}" class="delBtn" title="ลบบัญชี">ลบ</button>
+                    </div>`;
+    accountListEl.appendChild(el);
+  });
+  attachAccountButtons();
+}
+
+function attachAccountButtons(){
+  document.querySelectorAll('.selectBtn').forEach(b=>{
+    b.onclick = ()=>{ selectedId = b.dataset.id; renderSelected(); renderAccounts(); }
+  });
+  document.querySelectorAll('.delBtn').forEach(b=>{
+    b.onclick = ()=>{
+      if(!confirm('จะลบบัญชีนี้จริงหรือไม่? รายการทั้งหมดจะถูกลบ')) return;
+      accounts = accounts.filter(x=>x.id!==b.dataset.id);
+      if(selectedId===b.dataset.id) selectedId=null;
+      saveAccounts(accounts); renderAccounts(); renderSelected();
+    }
+  });
+}
+
+function renderSelected(){
+  const acc = accounts.find(x=>x.id===selectedId);
+  if(!acc){
+    selectedNameEl.textContent='-- ยังไม่ได้เลือก --';
+    selectedBalanceEl.textContent=formatMoney(0);
+    historyBody.innerHTML=''; noHistoryEl.style.display='block';
+    return;
+  }
+  selectedNameEl.textContent = acc.name;
+  selectedBalanceEl.textContent = formatMoney(acc.balance);
+  renderHistory(acc.txns);
+}
+
+function renderHistory(txns){
+  historyBody.innerHTML='';
+  if(!txns || txns.length===0){ noHistoryEl.style.display='block'; return; }
+  noHistoryEl.style.display='none';
+  // show newest first
+  const rows = txns.slice().reverse();
+  rows.forEach(t=>{
+    const tr = document.createElement('tr');
+    const dt = new Date(t.dateISO).toLocaleString('th-TH');
+    tr.innerHTML = `<td>${dt}</td>
+                    <td>${t.type==='in'? 'รับเข้า': 'จ่ายออก'}</td>
+                    <td class="amt ${t.type==='in'? 'plus':'minus'}">${t.type==='in'? '+':'-' }${Number(t.amount).toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2})}</td>
+                    <td>${formatMoney(t.balanceAfter)}</td>
+                    <td>${escapeHtml(t.note||'')}</td>
+                    <td><button data-tid="${t.id}" class="delTxn">ลบ</button></td>`;
+    historyBody.appendChild(tr);
+  });
+  document.querySelectorAll('.delTxn').forEach(btn=>{
+    btn.onclick = ()=>{
+      if(!confirm('ลบรายการนี้จริงหรือไม่? ยอดจะไม่ถูกคืนอัตโนมัติ')) return;
+      const tid = btn.dataset.tid;
+      const acc = accounts.find(a=>a.id===selectedId);
+      if(!acc) return;
+      acc.txns = acc.txns.filter(tt=>tt.id!==tid);
+      // recompute balances
+      let bal = 0;
+      acc.txns.forEach(tt=>{
+        if(tt.type==='in') bal += Number(tt.amount);
+        else bal -= Number(tt.amount);
+        tt.balanceAfter = Number(bal);
+      });
+      acc.balance = bal;
+      saveAccounts(accounts); renderSelected(); renderAccounts();
+    }
+  });
+}
+
+function addAccount(name){
+  if(!name || !name.trim()) return alert('กรุณาใส่ชื่อบัญชี');
+  const acc = { id: uid('acc'), name: name.trim(), balance:0, txns: [] };
+  accounts.push(acc); saveAccounts(accounts); selectedId = acc.id; renderAccounts(); renderSelected();
+}
+
+function addTransaction(type, amountRaw, note){
+  const acc = accounts.find(a=>a.id===selectedId);
+  if(!acc) return alert('ยังไม่ได้เลือกบัญชี');
+  const amount = parseFloat(String(amountRaw).replace(/,/g,'')) || 0;
+  if(amount <= 0) return alert('จำนวนต้องมากกว่า 0');
+  const id = uid('txn');
+  const dateISO = (new Date()).toISOString();
+  let newBal = Number(acc.balance);
+  if(type==='in') newBal += amount;
+  else newBal -= amount;
+  const txn = { id, dateISO, type, amount: Number(amount), note: note||'', balanceAfter: Number(newBal) };
+  acc.txns.push(txn);
+  acc.balance = newBal;
+  saveAccounts(accounts);
+  renderSelected(); renderAccounts();
+}
+
+function undoLast(){
+  const acc = accounts.find(a=>a.id===selectedId);
+  if(!acc) return alert('ยังไม่ได้เลือกบัญชี');
+  if(acc.txns.length===0) return alert('ไม่มีรายการให้ยกเลิก');
+  if(!confirm('ยกเลิกรายการล่าสุด?')) return;
+  acc.txns.pop();
+  // recompute balance
+  let bal=0;
+  acc.txns.forEach(t=>{ bal = t.balanceAfter; });
+  acc.balance = bal;
+  saveAccounts(accounts); renderSelected(); renderAccounts();
+}
+
+function exportCsvForAccount(acc){
+  if(!acc) return alert('บัญชีไม่ถูกต้อง');
+  // CSV header
+  const rows = [['id','date','type','amount','balanceAfter','note']];
+  acc.txns.forEach(t=>{
+    rows.push([t.id, t.dateISO, t.type, t.amount, t.balanceAfter, t.note]);
+  });
+  const csv = rows.map(r=>r.map(cell=>`"${String(cell).replace(/"/g,'""')}"`).join(',')).join('\n');
+  downloadBlob(csv, `${acc.name.replace(/\s+/g,'_') || 'account' }.csv`, 'text/csv');
+}
+
+function exportAllCsv(){
+  if(accounts.length===0) return alert('ไม่มีข้อมูลส่งออก');
+  let all = [];
+  accounts.forEach(acc=>{
+    acc.txns.forEach(t=>{
+      all.push({ accName: acc.name, ...t });
+    });
+  });
+  const rows = [['account','id','date','type','amount','balanceAfter','note']];
+  all.forEach(t=>{
+    rows.push([t.accName, t.id, t.dateISO, t.type, t.amount, t.balanceAfter, t.note]);
+  });
+  const csv = rows.map(r=>r.map(cell=>`"${String(cell).replace(/"/g,'""')}"`).join(',')).join('\n');
+  downloadBlob(csv, `all_accounts_export.csv`, 'text/csv');
+}
+
+function downloadBlob(text, filename='export.txt', mime='text/plain'){
+  const blob = new Blob([text],{type:mime});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function searchAndFilter(){
+  const acc = accounts.find(a=>a.id===selectedId);
+  if(!acc) return;
+  let txns = acc.txns.slice();
+  const q = (document.getElementById('searchText').value||'').trim().toLowerCase();
+  const from = document.getElementById('fromDate').value;
+  const to = document.getElementById('toDate').value;
+  if(q){
+    txns = txns.filter(t=> (t.note||'').toLowerCase().includes(q) || String(t.amount).includes(q) );
+  }
+  if(from){
+    const f = new Date(from); txns = txns.filter(t=> new Date(t.dateISO) >= f );
+  }
+  if(to){
+    const tday = new Date(to); tday.setHours(23,59,59,999); txns = txns.filter(t=> new Date(t.dateISO) <= tday );
+  }
+  renderHistory(txns);
+}
+
+function clearFilter(){
+  document.getElementById('searchText').value='';
+  document.getElementById('fromDate').value='';
+  document.getElementById('toDate').value='';
+  renderSelected();
+}
+
+function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]); }
+
+function clearAllData(){
+  if(!confirm('จะล้างข้อมูลทั้งหมดในเครื่องใช่หรือไม่? (ไม่สามารถกู้คืนได้)')) return;
+  localStorage.removeItem(LS_KEY);
+  accounts = []; selectedId=null; renderAccounts(); renderSelected();
+}
+
+/* wire up UI */
+document.getElementById('createAccountBtn').onclick = ()=>{
+  addAccount(document.getElementById('newAccountName').value);
+  document.getElementById('newAccountName').value='';
+}
+document.getElementById('addTxnBtn').onclick = ()=>{
+  addTransaction(document.getElementById('txnType').value, document.getElementById('txnAmount').value, document.getElementById('txnNote').value);
+  document.getElementById('txnAmount').value=''; document.getElementById('txnNote').value='';
+}
+document.getElementById('undoLast').onclick = undoLast;
+document.getElementById('exportCsv').onclick = ()=>{
+  const acc = accounts.find(a=>a.id===selectedId);
+  if(!acc) return alert('ยังไม่ได้เลือกบัญชี');
+  exportCsvForAccount(acc);
+}
+document.getElementById('exportAll').onclick = exportAllCsv;
+document.getElementById('clearAll').onclick = clearAllData;
+document.getElementById('applyFilter').onclick = searchAndFilter;
+document.getElementById('clearFilter').onclick = clearFilter;
+
+window.addEventListener('load', ()=>{
+  renderAccounts();
+  // auto-select first if none
+  if(accounts.length && !selectedId){ selectedId = accounts[0].id; renderSelected(); renderAccounts(); }
+});
+
+/* simple seed for first use */
+if(accounts.length===0){
+  accounts = [
+    { id: uid('acc'), name: 'เงินสด', balance:0, txns:[] },
+    { id: uid('acc'), name: 'บัญชีธนาคาร A', balance:0, txns:[] }
+  ];
+  saveAccounts(accounts);
+  // don't auto-render here; load event will render
+}
+</script>
+</body>
+</html>
